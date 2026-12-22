@@ -1,0 +1,46 @@
+name: Publish industry guide
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    - cron: '37 4,10,16,22 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - name: Refresh published customer prices
+        run: |
+          curl --fail --silent --show-error --max-time 30 --retry 3 https://pandamobo-whatsapp.vercel.app/api/prices -o "$RUNNER_TEMP/current.json"
+          node publish.mjs "$RUNNER_TEMP/current.json"
+          if ! git diff --quiet -- site/prices.json; then
+            git add site/prices.json site/index.html
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -m 'Refresh customer price list'
+            git push origin HEAD:main
+          fi
+      - uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+  publish:
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish guide
+        id: deployment
+        uses: actions/deploy-pages@v4
